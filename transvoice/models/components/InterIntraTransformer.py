@@ -1,12 +1,12 @@
+import logging
 import torch
-import numpy as np
 import math
 import torch.nn as nn
 import torch.nn.functional as F
-import math
 from einops import rearrange
 
 EPS = 1e-8
+logger = logging.getLogger(__name__)
 
 
 class LayerScale(torch.nn.Module):
@@ -46,23 +46,31 @@ class RelativePositionalEncoding(torch.nn.Module):
         )
         # Remove the projection layer - it's not needed for relative positioning
         # self.proj = nn.Linear(self.embedding_dim, self.embedding_dim)
+        self._overflow_warned = False
         nn.init.normal_(self.pe_k.weight, mean=0.0, std=0.02)
         if self.pe_v is not None:
             nn.init.normal_(self.pe_v.weight, mean=0.0, std=0.02)
 
     def forward(self, seq_len):
+        if seq_len > self.maxlen and not self._overflow_warned:
+            # silent clamping used to hide this: longer sequences lose their
+            # positional resolution while attention cost keeps growing
+            logger.warning(
+                "Sequence length %d exceeds relative positional encoding maxlen %d; "
+                "further positions are clamped",
+                seq_len,
+                self.maxlen,
+            )
+            self._overflow_warned = True
         device = self.pe_k.weight.device
         range_vec = torch.arange(seq_len, device=device, dtype=torch.long)
         rel_mat = range_vec[None, :] - range_vec[:, None]
         rel_mat = torch.clamp(rel_mat, -self.maxlen, self.maxlen - 1)
         rel_mat = rel_mat + self.maxlen
         pe_k_output = self.pe_k(rel_mat)  # (seq_len, seq_len, embedding_dim)
-        pe_k_output = torch.clamp(pe_k_output, min=-5, max=5)
-        # Remove projection - direct output
-        # pe_k_output = self.proj(pe_k_output)
+        # clamping the learned embeddings kills their gradient outside the
+        # clamp range, so the relative encoding stops learning
         pe_v_output = self.pe_v(rel_mat) if self.embed_v else None
-        if pe_v_output is not None:
-            pe_v_output = torch.clamp(pe_v_output, min=-5, max=5)
         return pe_k_output, pe_v_output
 
 
@@ -167,10 +175,8 @@ class MultiHeadAttention(torch.nn.Module):
             if mask.dim() == 3:  # (batch, time1, time2) -> (batch, 1, time1, time2)
                 mask = mask.unsqueeze(1)
             mask = mask.eq(0)  # Convert to boolean mask where 0s become True
-            min_value = float(
-                np.finfo(torch.tensor(0, dtype=scores.dtype).numpy().dtype).min
-            )
-            scores = scores.masked_fill(mask, min_value)
+            # torch.finfo works on CUDA scores; going through numpy would not
+            scores = scores.masked_fill(mask, torch.finfo(scores.dtype).min)
 
         # Apply softmax
         self.attn = torch.softmax(scores, dim=-1)  # (batch, head, time1, time2)
@@ -208,8 +214,6 @@ class TransformerLayer(nn.Module):
         # Pre-norm architecture: attention already handles normalization internally
         x = x + self.attn(x, pos_k=pos_k, mask=mask)
         x = x + self.dropout(self.ff(self.norm2(x)))
-        if torch.isnan(x).any():
-            raise ValueError("NaN detected in transformer layer")
         return x
 
 

@@ -10,8 +10,6 @@ val_subset_size: 500
 segment: 4
 stride: 1 # in seconds, how much to stride between training examples
 pad: true # if training sample is too short, pad it
-cv_maxlen: 8
-validfull: 1 # use entire samples at valid
 
 # Logging and printing, and does not impact training
 num_prints: 5
@@ -33,7 +31,6 @@ samples_dir: ${hydra:run.dir}/samples
 
 # Other stuff
 seed: 2036
-dummy: # use this if you want twice the same exp, with a name
 
 # Evaluation stuff
 pesq: false # compute pesq?
@@ -44,13 +41,9 @@ keep_last: 0
 optim: adam
 lr: 5e-4
 beta2: 0.999
-stft_loss: False
-stft_sc_factor: .5
-stft_mag_factor: .5
 epochs: 10
 batch_size: 1
 max_norm: 5
-input_normalize: True
 # learning rate scheduling
 lr_sched: step # can be either step or plateau
 step:
@@ -69,13 +62,13 @@ logging:
 # Models
 model: swave # either demucs or dwave
 swave:
-  N: 64 # Reduce feature size to cut memory/computation
-  L: 4 # Fewer layers = faster training/inference
-  H: 64 # Smaller hidden size
-  R: 3 # Fewer repeats = less depth
-  C: 2 # Keep output channels the same (e.g. for 2-speaker separation)
+  N: 64 # latent width; must be divisible by nheads
+  L: 8 # encoder kernel, hop L/2; sets the chunk length via sqrt(2*sr*segment/(L/2))
+  H: 256 # transformer FFN width; keep it ~4*N, H == N removes the expansion
+  R: 3 # dual-path layers (each block holds BLOCK_LAYERS=2 transformer layers)
+  C: 2 # number of speakers
   input_normalize: True
-  nheads: 1 # Use a single attention head to reduce computation
+  nheads: 4 # multi-head attention; N % nheads must be 0
 
 # Experiment launching, distributed
 ddp: false

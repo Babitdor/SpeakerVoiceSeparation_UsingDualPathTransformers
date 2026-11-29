@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 
 class Solver(object):
-    def __init__(self, data, model, optimizer, args, scaler, writer=None):
+    def __init__(self, data, model, optimizer, args, writer=None):
         self.tr_loader = data["tr_loader"]
         self.cv_loader = data["cv_loader"]
         self.tt_loader = data["tt_loader"]
@@ -40,7 +40,6 @@ class Solver(object):
         self.writer = writer
         self.dmodel = distrib.wrap(model)
         self.optimizer = optimizer
-        self.scaler = scaler
         self.args = args
 
         self._init_components(args)
@@ -102,6 +101,8 @@ class Solver(object):
 
     def _update_memory_state(self):
         """Track peak memory usage"""
+        if not torch.cuda.is_available():
+            return
         self.memory_stats["peak_allocated"] = max(
             self.memory_stats["peak_allocated"],
             torch.cuda.max_memory_allocated() / (1024**2),
@@ -128,16 +129,14 @@ class Solver(object):
 
     def _cleanup(self):
         """Explicit memory cleanup"""
-        torch.cuda.empty_cache()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
         gc.collect()
 
     def _reset(self):
-        torch.cuda.empty_cache()
-        torch.cuda.reset_peak_memory_stats()
-
-        # Reset CUDA kernel cache (PyTorch 1.10+)
-        if hasattr(torch.cuda, "emptyCache"):
-            torch.cuda.emptyCache()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+            torch.cuda.reset_peak_memory_stats()
 
         load_from = None
         # Reset
@@ -342,11 +341,7 @@ class Solver(object):
                 ]
 
                 # Forward pass with memory management
-                with torch.amp.autocast(
-                    device_type="cuda",
-                    enabled=False,
-                    # device_type="cuda", enabled=self.scaler is not None
-                ), torch.set_grad_enabled(not cross_valid):
+                with torch.set_grad_enabled(not cross_valid):
 
                     estimate_source = self.dmodel(mixture)
                     if cross_valid:
@@ -369,10 +364,7 @@ class Solver(object):
                 pbar.set_postfix(loss=f"{total_loss / (i + 1):.5f}")
                 logprog.update(loss=format(total_loss / (i + 1), ".5f"))
 
-                # Clean up to save memory
                 del mixture, lengths, sources, estimate_source, loss
-                if i % 10 == 0:
-                    self._cleanup()
 
         return distrib.average([total_loss / (i + 1)], i + 1)[0]
 
@@ -380,13 +372,16 @@ class Solver(object):
         """Compute loss with memory efficiency"""
         loss = 0
         cnt = len(estimate_source)
+        # weights grow with depth and sum to exactly 1, so the loss scale does
+        # not depend on R (train and validation losses stay comparable)
+        weight_sum = cnt * (cnt + 1) / 2
 
         for c_idx, est_src in enumerate(estimate_source):
-            coeff = (c_idx + 1) * (1 / cnt)
+            coeff = (c_idx + 1) / weight_sum
             sisnr_loss, _, _, _ = cal_loss(sources, est_src, lengths)
             loss += coeff * sisnr_loss
 
-        return loss / len(estimate_source)
+        return loss
 
     def _optimize_step(self, loss, model):
         """Perform optimization step with memory management"""

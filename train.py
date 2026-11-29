@@ -15,8 +15,7 @@ import sys
 import time
 
 import hydra
-from torch.amp import GradScaler
-from svoice.executor import start_ddp_workers
+from transvoice.executor import start_ddp_workers
 
 logger = logging.getLogger(__name__)
 
@@ -127,10 +126,8 @@ def run(args):
         logger.fatal("Invalid optimizer %s", args.optim)
         os._exit(1)
 
-    scaler = GradScaler(device="cuda")
-
     # Construct Solver
-    solver = Solver(data, model, optimizer, args, scaler=scaler, writer=writer)
+    solver = Solver(data, model, optimizer, args, writer=writer)
     solver.train()
 
 

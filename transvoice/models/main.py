@@ -1,5 +1,5 @@
 import torch
-from Transwave import Transwave
+from transvoice.models.Transwave import TranSWave
 
 
 def main():
@@ -15,7 +15,7 @@ def main():
     nheads = 4  # Number of attention heads
 
     # Instantiate the model
-    model = Transwave(N, L, H, R, C, sr, segment, input_normalize, nheads)
+    model = TranSWave(N, L, H, R, C, sr, segment, input_normalize, nheads)
 
     # Dummy input: batch_size=2, input_length=32000 (2 seconds at 16kHz)
     batch_size = 2

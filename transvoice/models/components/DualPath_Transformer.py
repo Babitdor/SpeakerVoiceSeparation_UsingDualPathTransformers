@@ -3,6 +3,10 @@ import torch.nn.functional as F
 from transvoice.models.components.MultiCat import GatedDualTransformerBlock
 import torch
 
+# transformer layers inside one gated block; the dual-path stack repeats R
+# blocks per path, so this must stay small or depth grows quadratically in R
+BLOCK_LAYERS = 2
+
 
 class DualPath(nn.Module):
     def __init__(
@@ -43,7 +47,7 @@ class DualPath(nn.Module):
                     self.hidden_size,
                     self.dropout,
                     self.nheads,
-                    self.num_layers,  # Fixed: use smaller num_layers for individual blocks
+                    BLOCK_LAYERS,  # depth per block is fixed: total stack = 2 * R * BLOCK_LAYERS
                     self.segment_size,
                     re_encode_pos=True,
                 )
@@ -54,7 +58,7 @@ class DualPath(nn.Module):
                     self.hidden_size,
                     self.dropout,
                     self.nheads,
-                    self.num_layers,  # Fixed: use smaller num_layers for individual blocks
+                    BLOCK_LAYERS,  # see above
                     self.segment_size,
                     re_encode_pos=True,
                 )

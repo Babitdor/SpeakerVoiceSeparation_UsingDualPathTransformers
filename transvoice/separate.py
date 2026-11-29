@@ -54,7 +54,8 @@ def save_wavs(estimate_source, mix_sig, lengths, filenames, out_dir, sr=16000):
     mix_sig = remove_pad(mix_sig, lengths)
     # Write result
     for i, filename in enumerate(filenames):
-        filename = os.path.join(out_dir, os.path.basename(filename).strip(".wav"))
+        stem = os.path.splitext(os.path.basename(filename))[0]
+        filename = os.path.join(out_dir, stem)
         write(mix_sig[i], filename + ".wav", sr=sr)
         C = flat_estimate[i].shape[0]
         # future support for wave playing
@@ -93,6 +94,7 @@ def separate(args, model=None, local_out_dir=None):
             "Must provide mix_dir or mix_json! "
             "When providing mix_dir, mix_json is ignored."
         )
+        return
     # Load model
     if not model:
         # model

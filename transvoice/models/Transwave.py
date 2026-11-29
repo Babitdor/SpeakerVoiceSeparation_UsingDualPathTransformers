@@ -77,6 +77,13 @@ class TranSWave(nn.Module):
             output_ii = output_all[ii].view(
                 mixture.shape[0], self.C, self.N, mixture_w.shape[2]
             )
+            if self.C > 1:
+                # mixture consistency: the decoder is linear, so scaling the
+                # latents to sum to the encoded mixture makes the sources sum
+                # back to it. unsqueeze keeps (B,N,T) off the speaker axis;
+                # without it the subtraction broadcasts to (B,B,N,T).
+                residual = mixture_w.unsqueeze(1) - output_ii.sum(dim=1, keepdim=True)
+                output_ii = output_ii + residual / self.C
             output_ii = self.decoder(output_ii)
 
             T_est = output_ii.size(-1)

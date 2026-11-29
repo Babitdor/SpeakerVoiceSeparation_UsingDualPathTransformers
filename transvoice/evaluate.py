@@ -36,6 +36,17 @@ parser.add_argument("--sdr", type=int, default=0)
 parser.add_argument("--sample_rate", default=16000, type=int, help="Sample rate")
 parser.add_argument("--num_workers", type=int, default=5)
 parser.add_argument(
+    "--val_subset_size",
+    type=int,
+    default=0,
+    help="Evaluate only the first N utterances (0 = all)",
+)
+parser.add_argument(
+    "--pesq",
+    action="store_true",
+    help="Also compute PESQ and STOI (slow, one subprocess per utterance)",
+)
+parser.add_argument(
     "-v",
     "--verbose",
     action="store_const",
@@ -67,7 +78,13 @@ def evaluate(args, model=None, data_loader=None, sr=None):
     model.to(args.device)
     # Load data
     if not data_loader:
-        dataset = Validset(args.data_dir, pad=True, subset_size=args.val_subset_size)
+        dataset = Validset(
+            args.data_dir,
+            sample_rate=args.sample_rate,
+            pad=True,
+            subset=args.val_subset_size > 0,
+            subset_size=args.val_subset_size or 500,
+        )
         data_loader = distrib.loader(
             dataset, batch_size=1, num_workers=args.num_workers
         )
@@ -81,7 +98,6 @@ def evaluate(args, model=None, data_loader=None, sr=None):
                 mixture, lengths, sources = [x.to(args.device) for x in data]
                 # Forward
                 with torch.no_grad():
-                    mixture /= mixture.max()
                     estimate = model(mixture)[-1]
                 sisnr_loss, snr, estimate, reorder_estimate = cal_loss(
                     sources, estimate, lengths
@@ -92,7 +108,13 @@ def evaluate(args, model=None, data_loader=None, sr=None):
 
                 pendings.append(
                     pool.submit(
-                        _run_metrics, sources, reorder_estimate, mixture, None, sr=sr
+                        _run_metrics,
+                        sources,
+                        reorder_estimate,
+                        mixture,
+                        None,
+                        sr=sr,
+                        pesq=args.pesq,
                     )
                 )
                 total_cnt += sources.shape[0]

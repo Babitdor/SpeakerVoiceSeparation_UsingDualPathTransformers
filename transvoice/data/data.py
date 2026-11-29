@@ -77,7 +77,7 @@ class Trainset:
         mix_sig = self.mix_set[index]
         tgt_sig = [self.sets[i][index] for i in range(len(self.sets))]
         return (
-            self.mix_set[index],
+            mix_sig,
             torch.LongTensor([mix_sig.shape[0]]),
             torch.stack(tgt_sig),
         )
